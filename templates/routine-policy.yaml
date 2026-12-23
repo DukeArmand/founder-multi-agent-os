@@ -1,0 +1,30 @@
+# Routine and usage policy. Apply before enabling any schedule.
+defaults:
+  specialist_scheduled_routines: 0       # specialists start with none
+  max_runs_per_day_per_routine: 4
+  timeout_minutes: 15
+  max_retries: 2
+  on_cap_exceeded: "pause and report to Chief of Staff"
+
+model_tiering:
+  low_cost:
+    use_for: ["health checks", "classification", "formatting", "deduplication"]
+  frontier:
+    use_for: ["deep research", "long-form writing", "code", "multi-source synthesis"]
+    requires: "a task that genuinely needs it"
+
+watchdog:
+  schedule: "every 30 minutes"           # bounded; never continuous
+  max_runs_per_day: 48
+  notify_founder_on_all_clear: false
+  auto_fix_allowed:
+    - "restart a failed workflow run once"
+    - "pause a routine that exceeded its run cap"
+  auto_fix_forbidden:
+    - "changing credentials"
+    - "sending external messages"
+    - "deleting data"
+
+weekly_usage_check:
+  mode: "ask the founder whether they want a review"
+  heavy_checks_unprompted: false

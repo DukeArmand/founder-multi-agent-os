@@ -1,0 +1,342 @@
+{
+  "name": "Approval Gate (Approve / Change / Not now) TEMPLATE",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "approval-request",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "00000000-0000-0000-0000-000000000000",
+      "name": "Approval request from agent",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "__PLACEHOLDER_WEBHOOK_ID__"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build a human-readable approval message. Expected input body:\n// { agent, title, summary, content, asset_url?, irreversible_action }\nconst b = $input.first().json.body || $input.first().json;\nconst lines = [\n  `${b.agent || 'An agent'} needs your decision: ${b.title || 'Untitled'}`,\n  '',\n  b.summary || '',\n  '',\n  b.content || '',\n];\nif (b.asset_url) lines.push('', `Asset: ${b.asset_url}`);\nlines.push('', `If approved, this will: ${b.irreversible_action || 'continue internally only'}.`);\nlines.push('', 'Reply Approve, Change (with notes), or Not now.');\nreturn [{ json: { ...b, message: lines.filter(l => l !== undefined).join('\\n') } }];"
+      },
+      "id": "00000000-0000-0000-0000-000000000000",
+      "name": "Format plain-English message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "__FOUNDER_TELEGRAM_CHAT_ID__",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "00000000-0000-0000-0000-000000000000",
+      "name": "Send to founder on Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        440,
+        0
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "__PLACEHOLDER__",
+          "name": "Telegram bot (add your own)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resume": "webhook",
+        "options": {
+          "limitWaitTime": true,
+          "limitType": "afterTimeInterval",
+          "resumeAmount": 48,
+          "resumeUnit": "hours"
+        }
+      },
+      "id": "00000000-0000-0000-0000-000000000000",
+      "name": "Wait for founder reply",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        0
+      ],
+      "webhookId": "__PLACEHOLDER_WAIT_ID__"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Accept a Telegram reply. Only the founder's chat is trusted.\nconst upd = $input.first().json.body || $input.first().json;\nconst msg = upd.message || upd;\nconst chatId = String((msg.chat && msg.chat.id) || '');\nif (chatId && chatId !== '__FOUNDER_TELEGRAM_CHAT_ID__') return [{ json: { decision: 'ignored', reason: 'unknown sender' } }];\nconst text = String(msg.text || '').trim();\nconst low = text.toLowerCase();\nlet decision = 'comment';\nif (/^approve\\b/.test(low)) decision = 'approve';\nelse if (/^change\\b/.test(low)) decision = 'change';\nelse if (/^(not now|later|park)\\b/.test(low)) decision = 'not_now';\nelse if (!text) decision = 'no_reply';\nreturn [{ json: { decision, reply: text, decided_at: new Date().toISOString() } }];"
+      },
+      "id": "00000000-0000-0000-0000-000000000000",
+      "name": "Classify reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.decision }}",
+                    "rightValue": "approve",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "approve"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.decision }}",
+                    "rightValue": "change",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "change"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.decision }}",
+                    "rightValue": "not_now",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "not_now"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "comment or no reply"
+        }
+      },
+      "id": "00000000-0000-0000-0000-000000000000",
+      "name": "Route decision",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "__AGENT_APPROVED_ACTION_URL__",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ decision: 'approve', reply: $json.reply }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "00000000-0000-0000-0000-000000000000",
+      "name": "Execute approved action",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "__AGENT_CHANGE_REQUEST_URL__",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ decision: $json.decision, reply: $json.reply }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "00000000-0000-0000-0000-000000000000",
+      "name": "Return to agent for changes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "__AGENT_PARK_ITEM_URL__",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ decision: 'not_now' }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "00000000-0000-0000-0000-000000000000",
+      "name": "Park item",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        180
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "00000000-0000-0000-0000-000000000000",
+      "name": "Log comment or timeout",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        360
+      ]
+    }
+  ],
+  "connections": {
+    "Approval request from agent": {
+      "main": [
+        [
+          {
+            "node": "Format plain-English message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format plain-English message": {
+      "main": [
+        [
+          {
+            "node": "Send to founder on Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to founder on Telegram": {
+      "main": [
+        [
+          {
+            "node": "Wait for founder reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for founder reply": {
+      "main": [
+        [
+          {
+            "node": "Classify reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify reply": {
+      "main": [
+        [
+          {
+            "node": "Route decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route decision": {
+      "main": [
+        [
+          {
+            "node": "Execute approved action",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return to agent for changes",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Park item",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log comment or timeout",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC"
+  },
+  "active": false,
+  "meta": {
+    "note": "Template only. Replace every __PLACEHOLDER__. Nothing runs until credentials are added and the workflow is activated."
+  }
+}
